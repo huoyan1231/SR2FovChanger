@@ -1,6 +1,6 @@
-﻿using Il2CppMonomiPark.SlimeRancher.Options;
-using MelonLoader;
+﻿using MelonLoader;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 [assembly: MelonInfo(typeof(SR2FovChanger.FovMod), "SR2FovChanger", "1.0.0", "huoyan1231", null)]
 [assembly: MelonGame("MonomiPark", "SlimeRancher2")]
@@ -9,45 +9,65 @@ namespace SR2FovChanger
 {
     public class FovMod : MelonMod
     {
-        // 1. 定义配置分类和条目
-        private MelonPreferences_Category _configCategory;
-        private MelonPreferences_Entry<float> _minFovEntry;
-        private MelonPreferences_Entry<float> _maxFovEntry;
-        private MelonPreferences_Entry<float> _stepFovEntry;
+        private MelonPreferences_Category _category;
+        private MelonPreferences_Entry<float> _targetFovEntry;
+        private Camera _cachedCamera;
+        private const string TargetCameraName = "PlayerCameraKCC";
 
         public override void OnInitializeMelon()
         {
-            // 2. 初始化配置 (会自动创建 UserData/SR2FovChanger.cfg)
-            _configCategory = MelonPreferences.CreateCategory("FovSettings", "FOV 设置");
-            _minFovEntry = _configCategory.CreateEntry("MinFOV", 10f, "最小 FOV");
-            _maxFovEntry = _configCategory.CreateEntry("MaxFOV", 140f, "最大 FOV");
-            _stepFovEntry = _configCategory.CreateEntry("StepFOV", 1f, "调节步长");
-
-            // 这是一个好习惯：保存一次以确保文件生成
-            _configCategory.SaveToFile();
+            _category = MelonPreferences.CreateCategory("FovSettings", "FOV 设置");
+            _targetFovEntry = _category.CreateEntry("TargetFOV", 110f, "目标 FOV");
+            _category.SaveToFile();
+            MelonLogger.Msg("Mod 已加载。按 F5 可热重载配置。");
         }
 
-        public override void OnSceneWasLoaded(int buildIndex, string sceneName)
+        public override void OnUpdate()
         {
-            ApplySettings();
-        }
+            // ============================================
+            // 修复点：使用新输入系统检测 F5
+            // ============================================
+            // 旧代码 (会导致崩溃): if (Input.GetKeyDown(KeyCode.F5))
 
-        private void ApplySettings()
-        {
-            // 3. 读取配置 (直接 .Value 就能拿，不需要自己读文件)
-            float currentMin = _minFovEntry.Value;
-            float currentMax = _maxFovEntry.Value;
-            float currentStep = _stepFovEntry.Value;
-
-            var options = Resources.FindObjectsOfTypeAll<ScriptedValueRangeOptionDefinition>();
-            foreach (var opt in options)
+            // 新代码 (正确写法):
+            if (Keyboard.current != null && Keyboard.current.f5Key.wasPressedThisFrame)
             {
-                if (opt.name == "FieldOfView" || opt._referenceId == "setting.FieldOfView")
+                // 1. 强制重新读取配置
+                MelonPreferences.Load();
+
+                float newFov = _targetFovEntry.Value;
+                MelonLogger.Msg($"[热重载] 重新读取配置... 目标 FOV: {newFov}");
+
+                // 2. 强制应用
+                if (_cachedCamera != null)
                 {
-                    opt._minValue = currentMin;
-                    opt._maxValue = currentMax;
-                    opt._valueStep = currentStep;
-                    MelonLogger.Msg($"[FOV] 应用设置: {currentMin} - {currentMax} (Step: {currentStep})");
+                    _cachedCamera.fieldOfView = newFov;
+                    MelonLogger.Msg("[手动] FOV 已强制刷新！");
+                }
+                else
+                {
+                    AttemptToFindAndSetCamera();
+                }
+            }
+
+            // 智能单次加载逻辑保持不变
+            if (_cachedCamera == null)
+            {
+                AttemptToFindAndSetCamera();
+            }
+        }
+
+        private void AttemptToFindAndSetCamera()
+        {
+            GameObject camObj = GameObject.Find(TargetCameraName);
+            if (camObj != null)
+            {
+                _cachedCamera = camObj.GetComponent<Camera>();
+                if (_cachedCamera != null)
+                {
+                    float target = _targetFovEntry.Value;
+                    _cachedCamera.fieldOfView = target;
+                    MelonLogger.Msg($"[自动] 摄像机捕获，FOV 初始化为: {target}");
                 }
             }
         }
